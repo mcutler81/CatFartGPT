@@ -2,74 +2,125 @@ class CatFartGPT {
     constructor() {
         this.apiKey = localStorage.getItem('openai-api-key') || '';
         this.messages = [];
-        this.totalTokens = 0;
+        this.totalTokens = parseInt(localStorage.getItem('total-tokens')) || 0;
+        this.lastTokens = 0;
         this.animationInterval = null;
         this.currentFrame = 0;
         this.customSounds = {
-            low: null,
-            medium: null,
-            high: null
+            low: './1-SmallFart.wav',
+            medium: './1-MediumFart.wav',
+            high: './1-LargeFart.wav'
         };
         this.customAnimations = {
             low: { frame1: null, frame2: null, frame3: null },
             medium: { frame1: null, frame2: null, frame3: null },
             high: { frame1: null, frame2: null, frame3: null }
         };
+        this.isSettingsPage = false;
         this.init();
     }
 
     init() {
+        this.loadSettings();
         this.bindEvents();
         this.updateUI();
-        if (this.apiKey) {
-            document.getElementById('api-key').value = this.apiKey;
+
+        // Handle API key initialization on both pages
+        const apiKeyInput = document.getElementById('api-key');
+        if (apiKeyInput && this.apiKey) {
+            apiKeyInput.value = this.apiKey;
+        }
+
+        // Enable chat functionality on main page if API key exists
+        if (!this.isSettingsPage && this.apiKey) {
             this.enableChat();
+        }
+
+        // Initialize animation on main page
+        if (!this.isSettingsPage) {
+            // Trigger initial animation after a short delay to ensure DOM is ready
+            setTimeout(() => this.updateUsageImage(), 100);
         }
     }
 
     bindEvents() {
-        document.getElementById('save-key').addEventListener('click', () => this.saveApiKey());
-        document.getElementById('send-btn').addEventListener('click', () => this.sendMessage());
-        document.getElementById('user-input').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                this.sendMessage();
-            }
-        });
-        document.getElementById('user-input').addEventListener('input', () => this.adjustTextareaHeight());
-        document.getElementById('api-key').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                this.saveApiKey();
-            }
-        });
+        // Main page events
+        const saveKeyBtn = document.getElementById('save-key');
+        const sendBtn = document.getElementById('send-btn');
+        const userInput = document.getElementById('user-input');
+        const apiKey = document.getElementById('api-key');
 
-        // Sound upload events
-        document.getElementById('low-fart').addEventListener('change', (e) => this.handleSoundUpload(e, 'low'));
-        document.getElementById('medium-fart').addEventListener('change', (e) => this.handleSoundUpload(e, 'medium'));
-        document.getElementById('high-fart').addEventListener('change', (e) => this.handleSoundUpload(e, 'high'));
-        document.getElementById('clear-sounds').addEventListener('click', () => this.clearAllSounds());
+        if (saveKeyBtn) saveKeyBtn.addEventListener('click', () => this.saveApiKey());
+        if (sendBtn) sendBtn.addEventListener('click', () => this.sendMessage());
+        if (userInput) {
+            userInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    this.sendMessage();
+                }
+            });
+            userInput.addEventListener('input', () => this.adjustTextareaHeight());
+        }
+        if (apiKey) {
+            apiKey.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    this.saveApiKey();
+                }
+            });
+        }
+
+        // Settings page events
+        const lowFart = document.getElementById('low-fart');
+        const mediumFart = document.getElementById('medium-fart');
+        const highFart = document.getElementById('high-fart');
+        const clearSounds = document.getElementById('clear-sounds');
+        const clearAnimations = document.getElementById('clear-animations');
+
+        if (lowFart) lowFart.addEventListener('change', (e) => this.handleSoundUpload(e, 'low'));
+        if (mediumFart) mediumFart.addEventListener('change', (e) => this.handleSoundUpload(e, 'medium'));
+        if (highFart) highFart.addEventListener('change', (e) => this.handleSoundUpload(e, 'high'));
+        if (clearSounds) clearSounds.addEventListener('click', () => this.clearAllSounds());
+        if (clearAnimations) clearAnimations.addEventListener('click', () => this.clearAllAnimations());
 
         // Animation upload events
         this.bindAnimationUploadEvents();
-        document.getElementById('clear-animations').addEventListener('click', () => this.clearAllAnimations());
     }
 
     saveApiKey() {
-        const apiKey = document.getElementById('api-key').value.trim();
+        const apiKeyInput = document.getElementById('api-key');
+        if (!apiKeyInput) return;
+
+        const apiKey = apiKeyInput.value.trim();
         if (!apiKey) {
             alert('Please enter a valid API key');
             return;
         }
 
+        // Basic validation for OpenAI API key format
+        if (!apiKey.startsWith('sk-') || apiKey.length < 20) {
+            alert('Please enter a valid OpenAI API key. It should start with "sk-" and be at least 20 characters long.');
+            return;
+        }
+
         this.apiKey = apiKey;
         localStorage.setItem('openai-api-key', apiKey);
-        this.enableChat();
-        this.addMessage('system', 'API key saved! You can now start chatting.');
+
+        // Enable chat on main page if we're not on settings page
+        if (!this.isSettingsPage) {
+            this.enableChat();
+            this.addMessage('system', 'API key saved! You can now start chatting.');
+        } else {
+            // Show success message on settings page
+            alert('API key saved successfully! You can now return to the chat.');
+        }
     }
 
     enableChat() {
-        document.getElementById('send-btn').disabled = false;
-        document.getElementById('user-input').placeholder = 'Type your message here...';
+        const sendBtn = document.getElementById('send-btn');
+        const userInput = document.getElementById('user-input');
+
+        if (sendBtn) sendBtn.disabled = false;
+        if (userInput) userInput.placeholder = 'Type your message here...';
     }
 
     adjustTextareaHeight() {
@@ -80,9 +131,16 @@ class CatFartGPT {
 
     async sendMessage() {
         const userInput = document.getElementById('user-input');
+        if (!userInput) return;
+
         const message = userInput.value.trim();
 
-        if (!message || !this.apiKey) return;
+        if (!message) return;
+
+        if (!this.apiKey) {
+            this.addMessage('system', 'Please configure your OpenAI API key in Settings before sending messages.');
+            return;
+        }
 
         userInput.value = '';
         userInput.style.height = 'auto';
@@ -95,46 +153,64 @@ class CatFartGPT {
             this.updateTokenCount(response.usage);
         } catch (error) {
             this.addMessage('system', `Error: ${error.message}`);
+            console.error('OpenAI API Error:', error);
         } finally {
             this.showLoading(false);
         }
     }
 
     async callOpenAI(message) {
-        this.messages.push({ role: 'user', content: message });
-
-        const response = await fetch('https://api.openai.com/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${this.apiKey}`
-            },
-            body: JSON.stringify({
-                model: 'gpt-3.5-turbo',
-                messages: this.messages,
-                max_tokens: 1000,
-                temperature: 0.7
-            })
-        });
-
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error?.message || 'API request failed');
+        if (!this.apiKey) {
+            throw new Error('OpenAI API key not configured');
         }
 
-        const data = await response.json();
-        const assistantMessage = data.choices[0].message;
+        this.messages.push({ role: 'user', content: message });
 
-        this.messages.push(assistantMessage);
+        try {
+            const response = await fetch('https://api.openai.com/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.apiKey.trim()}`
+                },
+                body: JSON.stringify({
+                    model: 'gpt-3.5-turbo',
+                    messages: this.messages,
+                    max_tokens: 1000,
+                    temperature: 0.7
+                })
+            });
 
-        return {
-            content: assistantMessage.content,
-            usage: data.usage
-        };
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => null);
+                const errorMessage = errorData?.error?.message || `HTTP ${response.status}: ${response.statusText}`;
+                throw new Error(errorMessage);
+            }
+
+            const data = await response.json();
+
+            if (!data.choices || !data.choices[0] || !data.choices[0].message) {
+                throw new Error('Invalid response format from OpenAI API');
+            }
+
+            const assistantMessage = data.choices[0].message;
+            this.messages.push(assistantMessage);
+
+            return {
+                content: assistantMessage.content,
+                usage: data.usage || { total_tokens: 0 }
+            };
+        } catch (error) {
+            // Remove the user message we added if the API call failed
+            this.messages.pop();
+            throw error;
+        }
     }
 
     addMessage(role, content) {
         const messagesContainer = document.getElementById('chat-messages');
+        if (!messagesContainer) return; // Return early if not on main page
+
         const messageDiv = document.createElement('div');
 
         messageDiv.className = `message ${role}-message`;
@@ -155,41 +231,109 @@ class CatFartGPT {
     }
 
     updateTokenCount(usage) {
-        if (!usage) return;
+        if (usage) {
+            this.lastTokens = usage.total_tokens;
+            this.totalTokens += usage.total_tokens;
+            localStorage.setItem('total-tokens', this.totalTokens.toString());
+        }
 
-        this.totalTokens += usage.total_tokens;
-
+        const lastTokenCountElement = document.getElementById('last-token-count');
         const tokenCountElement = document.getElementById('token-count');
         const costEstimateElement = document.getElementById('cost-estimate');
+        const tokenInfoElement = document.querySelector('.token-info');
 
-        tokenCountElement.textContent = `Tokens: ${this.totalTokens}`;
+        if (lastTokenCountElement) lastTokenCountElement.textContent = `Last: ${this.lastTokens}`;
+        if (tokenCountElement) tokenCountElement.textContent = `Total: ${this.totalTokens}`;
 
         const estimatedCost = (this.totalTokens / 1000) * 0.002;
-        costEstimateElement.textContent = `Cost: $${estimatedCost.toFixed(4)}`;
+        if (costEstimateElement) costEstimateElement.textContent = `Cost: $${estimatedCost.toFixed(4)}`;
+
+        // Update color based on total tokens (more tokens = more green)
+        if (tokenInfoElement) {
+            const greenIntensity = Math.min(255, Math.floor(this.totalTokens / 20)); // Max out at 5100 tokens
+            const redBlue = Math.max(0, 142 - Math.floor(greenIntensity / 2)); // Decrease red/blue as green increases
+            const color = `rgb(${redBlue}, ${142 + Math.floor(greenIntensity / 2)}, ${redBlue})`;
+            tokenInfoElement.style.color = color;
+
+            // Add a subtle glow effect for high token counts
+            if (this.totalTokens > 2000) {
+                const glowIntensity = Math.min(10, (this.totalTokens - 2000) / 500);
+                tokenInfoElement.style.textShadow = `0 0 ${glowIntensity}px rgba(16, 163, 127, 0.5)`;
+            }
+        }
 
         this.updateUsageImage();
     }
 
     updateUsageImage() {
         const usageImage = document.getElementById('usage-image');
+        if (!usageImage) return; // Return if not on main page
 
-        if (this.totalTokens === 0) {
-            this.setUsageImage('none');
-        } else if (this.totalTokens <= 100) {
-            this.setUsageImage('low');
-        } else if (this.totalTokens <= 500) {
-            this.setUsageImage('medium');
+        const fartText = document.getElementById('fart-text');
+        let level = 'none';
+        let fartMessage = 'No Fart Yet...';
+
+        // Use last message tokens for the animation
+        if (this.lastTokens === 0) {
+            level = 'none';
+            fartMessage = 'No Fart Yet...';
+        } else if (this.lastTokens <= 200) {
+            level = 'low';
+            fartMessage = 'Small Fart!';
+        } else if (this.lastTokens <= 500) {
+            level = 'medium';
+            fartMessage = 'Medium Fart!!';
         } else {
-            this.setUsageImage('high');
+            level = 'high';
+            fartMessage = 'BIG FART!!!';
+        }
+
+        this.setUsageImage(level);
+
+        if (fartText) {
+            fartText.textContent = fartMessage;
+            fartText.className = `fart-text ${level}`;
         }
     }
 
     setUsageImage(level) {
         if (this.animationInterval) {
             clearInterval(this.animationInterval);
+            this.animationInterval = null;
         }
 
-        this.startMeowAnimation(level);
+        const usageImage = document.getElementById('usage-image');
+        if (!usageImage) return;
+
+        // Use the new static images based on level
+        const imageMap = {
+            'none': './0.webp',
+            'low': './1.jpeg',
+            'medium': './2.jpg',
+            'high': './3.gif'
+        };
+
+        if (imageMap[level]) {
+            usageImage.src = imageMap[level];
+            usageImage.alt = `${level} fart`;
+
+            // Remove any existing shake classes
+            usageImage.classList.remove('shake-low', 'shake-medium', 'shake-high');
+
+            // Add shake animation based on level
+            if (level === 'low') {
+                usageImage.classList.add('shake-low');
+            } else if (level === 'medium') {
+                usageImage.classList.add('shake-medium');
+            } else if (level === 'high') {
+                usageImage.classList.add('shake-high');
+            }
+
+            // Play sound for non-none levels
+            if (level !== 'none') {
+                this.playFartSound(level);
+            }
+        }
     }
 
     startMeowAnimation(level) {
@@ -220,12 +364,15 @@ class CatFartGPT {
 
         this.playFartSound(level);
 
+        // Stop animation after several seconds
+        let loopCount = 0;
         this.animationInterval = setInterval(() => {
             this.currentFrame = (this.currentFrame + 1) % frames.length;
             usageImage.src = frames[this.currentFrame];
 
-            if (this.currentFrame === 1) {
-                this.playFartSound(level);
+            loopCount++;
+            if (loopCount >= 10) { // 10 * 800ms = 8 seconds of animation
+                this.stopAnimation();
             }
         }, 800);
     }
@@ -250,12 +397,15 @@ class CatFartGPT {
 
         this.playFartSound(level);
 
+        // Stop animation after several seconds
+        let loopCount = 0;
         this.animationInterval = setInterval(() => {
             this.currentFrame = (this.currentFrame + 1) % frames.length;
             usageImage.src = frames[this.currentFrame];
 
-            if (this.currentFrame === 1) {
-                this.playFartSound(level);
+            loopCount++;
+            if (loopCount >= 10) { // 10 * 800ms = 8 seconds of animation
+                this.stopAnimation();
             }
         }, 800);
     }
@@ -403,40 +553,52 @@ class CatFartGPT {
         this.customSounds[level] = fileURL;
 
         // Update status
-        const statusElement = document.getElementById(`${level}-fart-status`);
-        statusElement.textContent = file.name;
-        statusElement.style.color = '#10a37f';
+        this.updateSoundStatus(level, file.name);
+
+        // Save settings
+        this.saveSettings();
 
         // Test play the sound
         this.playCustomSound(level);
     }
 
     clearAllSounds() {
-        // Revoke object URLs to free memory
+        // Revoke object URLs to free memory (only for blob URLs, not file paths)
         Object.values(this.customSounds).forEach(url => {
-            if (url) URL.revokeObjectURL(url);
+            if (url && url.startsWith('blob:')) URL.revokeObjectURL(url);
         });
 
-        // Reset sounds
+        // Reset sounds to default WAV files
         this.customSounds = {
-            low: null,
-            medium: null,
-            high: null
+            low: './1-SmallFart.wav',
+            medium: './1-MediumFart.wav',
+            high: './1-LargeFart.wav'
         };
 
         // Clear file inputs
-        document.getElementById('low-fart').value = '';
-        document.getElementById('medium-fart').value = '';
-        document.getElementById('high-fart').value = '';
+        const lowFart = document.getElementById('low-fart');
+        const mediumFart = document.getElementById('medium-fart');
+        const highFart = document.getElementById('high-fart');
+
+        if (lowFart) lowFart.value = '';
+        if (mediumFart) mediumFart.value = '';
+        if (highFart) highFart.value = '';
 
         // Update status displays
-        document.getElementById('low-fart-status').textContent = 'No file';
-        document.getElementById('medium-fart-status').textContent = 'No file';
-        document.getElementById('high-fart-status').textContent = 'No file';
+        this.updateSoundStatus('low', 'No file');
+        this.updateSoundStatus('medium', 'No file');
+        this.updateSoundStatus('high', 'No file');
 
-        document.getElementById('low-fart-status').style.color = '#8e8ea0';
-        document.getElementById('medium-fart-status').style.color = '#8e8ea0';
-        document.getElementById('high-fart-status').style.color = '#8e8ea0';
+        const lowStatus = document.getElementById('low-fart-status');
+        const mediumStatus = document.getElementById('medium-fart-status');
+        const highStatus = document.getElementById('high-fart-status');
+
+        if (lowStatus) lowStatus.style.color = '#8e8ea0';
+        if (mediumStatus) mediumStatus.style.color = '#8e8ea0';
+        if (highStatus) highStatus.style.color = '#8e8ea0';
+
+        // Save cleared settings
+        this.saveSettings();
     }
 
     bindAnimationUploadEvents() {
@@ -446,9 +608,12 @@ class CatFartGPT {
         levels.forEach(level => {
             frames.forEach(frame => {
                 const elementId = `${level}-${frame}`;
-                document.getElementById(elementId).addEventListener('change', (e) =>
-                    this.handleAnimationUpload(e, level, frame)
-                );
+                const element = document.getElementById(elementId);
+                if (element) {
+                    element.addEventListener('change', (e) =>
+                        this.handleAnimationUpload(e, level, frame)
+                    );
+                }
             });
         });
     }
@@ -474,9 +639,10 @@ class CatFartGPT {
         this.customAnimations[level][frame] = fileURL;
 
         // Update status
-        const statusElement = document.getElementById(`${level}-${frame}-status`);
-        statusElement.textContent = file.name.substring(0, 8) + '...';
-        statusElement.style.color = '#10a37f';
+        this.updateAnimationStatus(level, frame, file.name.substring(0, 8) + '...');
+
+        // Save settings
+        this.saveSettings();
 
         // If this completes a full animation set, preview it
         if (this.hasCustomAnimation(level)) {
@@ -494,8 +660,8 @@ class CatFartGPT {
 
     getCurrentUsageLevel() {
         if (this.totalTokens === 0) return 'none';
-        else if (this.totalTokens <= 100) return 'low';
-        else if (this.totalTokens <= 500) return 'medium';
+        else if (this.totalTokens <= 500) return 'low';
+        else if (this.totalTokens <= 2000) return 'medium';
         else return 'high';
     }
 
@@ -525,11 +691,14 @@ class CatFartGPT {
                 const inputElement = document.getElementById(`${level}-${frame}`);
                 const statusElement = document.getElementById(`${level}-${frame}-status`);
 
-                inputElement.value = '';
-                statusElement.textContent = 'No file';
-                statusElement.style.color = '#8e8ea0';
+                if (inputElement) inputElement.value = '';
+                this.updateAnimationStatus(level, frame, 'No file');
+                if (statusElement) statusElement.style.color = '#8e8ea0';
             });
         });
+
+        // Save cleared settings
+        this.saveSettings();
 
         // Restart current animation with generated frames
         const currentLevel = this.getCurrentUsageLevel();
@@ -549,9 +718,107 @@ class CatFartGPT {
 
     updateUI() {
         this.updateTokenCount();
+
+        // Initialize token info color on page load
+        const tokenInfoElement = document.querySelector('.token-info');
+        if (tokenInfoElement && this.totalTokens > 0) {
+            const greenIntensity = Math.min(255, Math.floor(this.totalTokens / 20));
+            const redBlue = Math.max(0, 142 - Math.floor(greenIntensity / 2));
+            const color = `rgb(${redBlue}, ${142 + Math.floor(greenIntensity / 2)}, ${redBlue})`;
+            tokenInfoElement.style.color = color;
+
+            if (this.totalTokens > 2000) {
+                const glowIntensity = Math.min(10, (this.totalTokens - 2000) / 500);
+                tokenInfoElement.style.textShadow = `0 0 ${glowIntensity}px rgba(16, 163, 127, 0.5)`;
+            }
+        }
+    }
+
+    loadSettings() {
+        // Load custom sounds from localStorage (only if they exist and are different from defaults)
+        const savedSounds = localStorage.getItem('custom-sounds');
+        if (savedSounds) {
+            try {
+                const sounds = JSON.parse(savedSounds);
+                Object.keys(sounds).forEach(level => {
+                    if (sounds[level] && !sounds[level].includes('.wav')) {
+                        // Only load if it's a custom uploaded sound (blob URL), not our default WAV files
+                        this.customSounds[level] = sounds[level];
+                        this.updateSoundStatus(level, 'Loaded from storage');
+                    }
+                });
+            } catch (e) {
+                console.log('Failed to load custom sounds from storage');
+            }
+        }
+
+        // Load custom animations from localStorage
+        const savedAnimations = localStorage.getItem('custom-animations');
+        if (savedAnimations) {
+            try {
+                const animations = JSON.parse(savedAnimations);
+                Object.keys(animations).forEach(level => {
+                    if (animations[level]) {
+                        Object.keys(animations[level]).forEach(frame => {
+                            if (animations[level][frame]) {
+                                this.customAnimations[level][frame] = animations[level][frame];
+                                this.updateAnimationStatus(level, frame, 'Loaded');
+                            }
+                        });
+                    }
+                });
+            } catch (e) {
+                console.log('Failed to load custom animations from storage');
+            }
+        }
+    }
+
+    saveSettings() {
+        // Save custom sounds to localStorage (as data URLs)
+        const soundsToSave = {};
+        Object.keys(this.customSounds).forEach(level => {
+            if (this.customSounds[level]) {
+                soundsToSave[level] = this.customSounds[level];
+            }
+        });
+        localStorage.setItem('custom-sounds', JSON.stringify(soundsToSave));
+
+        // Save custom animations to localStorage (as data URLs)
+        const animationsToSave = {};
+        Object.keys(this.customAnimations).forEach(level => {
+            animationsToSave[level] = {};
+            Object.keys(this.customAnimations[level]).forEach(frame => {
+                if (this.customAnimations[level][frame]) {
+                    animationsToSave[level][frame] = this.customAnimations[level][frame];
+                }
+            });
+        });
+        localStorage.setItem('custom-animations', JSON.stringify(animationsToSave));
+    }
+
+    updateSoundStatus(level, filename) {
+        const statusElement = document.getElementById(`${level}-fart-status`);
+        if (statusElement) {
+            statusElement.textContent = filename;
+            statusElement.style.color = '#10a37f';
+        }
+    }
+
+    updateAnimationStatus(level, frame, filename) {
+        const statusElement = document.getElementById(`${level}-${frame}-status`);
+        if (statusElement) {
+            statusElement.textContent = filename;
+            statusElement.style.color = '#10a37f';
+        }
+    }
+
+    // Test function to manually trigger animations (for debugging)
+    testAnimation(level = 'low') {
+        console.log(`Testing ${level} animation...`);
+        this.setUsageImage(level);
     }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    new CatFartGPT();
+    window.catFartGPT = new CatFartGPT();
 });
